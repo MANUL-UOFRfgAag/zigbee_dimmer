@@ -52,7 +52,7 @@ void setup() {
   Zigbee.addEndpoint(&zbSwitch);
 
   // Запуск в режиме РОУТЕРА для подключения к существующему хабу (Zigbee2MQTT / ZHA)
-  if (!Zigbee.begin(ZIGBEE_ROUTER)) {
+  if (!Zigbee.begin()) {
     Serial.println("Не удалось запустить Zigbee Router! Перезагрузка...");
     ESP.restart();
   }
