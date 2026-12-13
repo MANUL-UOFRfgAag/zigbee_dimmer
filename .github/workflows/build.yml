@@ -9,7 +9,10 @@ jobs:
         uses: arduino/setup-arduino-cli@v2
       - name: Compile
         run: |
-          URL="https://github.io"
+          P1="https://espressif."
+          P2="github.io/arduino-esp32/"
+          P3="package_esp32_index.json"
+          URL="${P1}${P2}${P3}"
           arduino-cli core update-index --additional-urls "$URL"
           arduino-cli core install esp32:esp32 --additional-urls "$URL"
           arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C6:ZigbeeMode=zczr,PartitionScheme=zigbee_zczr --export-binaries .
