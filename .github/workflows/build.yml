@@ -1,98 +1,23 @@
-#include <Arduino.h>
-
-#define ZIGBEE_MODE_ZCZR
-#include "Zigbee.h"
-
-// Пины подключения энкодера для Seeed Studio XIAO ESP32-C6
-#define ENC_CLK D0
-#define ENC_DT  D1
-#define ENC_SW  D2
-
-#define SWITCH_ENDPOINT_NUMBER 5
-
-ZigbeeColorDimmerSwitch zbSwitch = ZigbeeColorDimmerSwitch(SWITCH_ENDPOINT_NUMBER);
-
-int lastClkState;
-bool buttonPressed = false;
-bool rotatedWhilePressed = false;
-unsigned long lastDebounceTime = 0;
-unsigned long buttonPressTime = 0;
-int colorTempPercent = 50; 
-
-void updateColorTemperature(int temp) {
-  temp = constrain(temp, 0, 100);
-  uint8_t r = map(temp, 0, 100, 255, 210);
-  uint8_t g = map(temp, 0, 100, 160, 230);
-  uint8_t b = map(temp, 0, 100, 60,  255);
-
-  zbSwitch.setLightColor(r, g, b);
-  Serial.printf("Температура свечения: %d%% (RGB: %d, %d, %d)\n", temp, r, g, b);
-}
-
-void setup() {
-  Serial.begin(115200);
-
-  pinMode(ENC_CLK, INPUT_PULLUP);
-  pinMode(ENC_DT,  INPUT_PULLUP);
-  pinMode(ENC_SW,  INPUT_PULLUP);
-
-  lastClkState = digitalRead(ENC_CLK);
-
-  zbSwitch.setManufacturerAndModel("DIY_SmartHome", "XIAO_C6_RotarySwitch");
-  zbSwitch.allowMultipleBinding(true);
-  Zigbee.addEndpoint(&zbSwitch);
-
-  // В ядре ESP32 4.0+ begin() вызывается без аргументов (режим ZCZR задан флагом сборки)
-  if (!Zigbee.begin()) {
-    Serial.println("Не удалось запустить Zigbee Router! Перезагрузка...");
-    ESP.restart();
-  }
-
-  Serial.println("Zigbee Router запущен. Включите поиск устройств на хабе...");
-}
-
-void loop() {
-  bool currentSw = (digitalRead(ENC_SW) == LOW);
-
-  if (currentSw && !buttonPressed && (millis() - lastDebounceTime > 50)) {
-    buttonPressed = true;
-    rotatedWhilePressed = false;
-    buttonPressTime = millis();
-    lastDebounceTime = millis();
-  } 
-  else if (!currentSw && buttonPressed && (millis() - lastDebounceTime > 50)) {
-    buttonPressed = false;
-    lastDebounceTime = millis();
-
-    if (millis() - buttonPressTime > 5000) {
-      Serial.println("Сброс настроек Zigbee...");
-      delay(500);
-      Zigbee.factoryReset();
-    } 
-    else if (!rotatedWhilePressed) {
-      Serial.println("Переключение света (Toggle)");
-      zbSwitch.lightToggle();
-    }
-  }
-
-  int currentClkState = digitalRead(ENC_CLK);
-  if (currentClkState != lastClkState && currentClkState == LOW) {
-    bool clockwise = (digitalRead(ENC_DT) != currentClkState);
-
-    if (buttonPressed) {
-      rotatedWhilePressed = true;
-      colorTempPercent += (clockwise ? 5 : -5);
-      colorTempPercent = constrain(colorTempPercent, 0, 100);
-      updateColorTemperature(colorTempPercent);
-    } else {
-      if (clockwise) {
-        Serial.println("Яркость +");
-        zbSwitch.setLightLevelStep(ZIGBEE_LEVEL_STEP_UP, 15, 2);
-      } else {
-        Serial.println("Яркость -");
-        zbSwitch.setLightLevelStep(ZIGBEE_LEVEL_STEP_DOWN, 15, 2);
-      }
-    }
-  }
-  lastClkState = currentClkState;
-}
+name: Build Zigbee Firmware
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+      - name: Compile
+        run: |
+          P1="https://espressif."
+          P2="github.io/arduino-esp32/"
+          P3="package_esp32_index.json"
+          URL="${P1}${P2}${P3}"
+          arduino-cli core update-index --additional-urls "$URL"
+          arduino-cli core install esp32:esp32 --additional-urls "$URL"
+          arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C6:ZigbeeMode=zczr,PartitionScheme=zigbee --export-binaries .
+      - name: Upload Firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: zigbee-firmware
+          path: build/**/*.bin
