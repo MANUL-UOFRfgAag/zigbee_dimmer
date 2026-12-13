@@ -11,9 +11,9 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls https://github.io
           arduino-cli core install esp32:esp32 --additional-urls https://github.io
-          arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C6:ZigbeeMode=zczr,PartitionScheme=zigbee_zczr --export-binaries xiao-zigbee
+          arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C6:ZigbeeMode=zczr,PartitionScheme=zigbee_zczr --export-binaries .
       - name: Upload Firmware
         uses: actions/upload-artifact@v4
         with:
           name: zigbee-firmware
-          path: xiao-zigbee/build/**/*.bin
+          path: build/**/*.bin
