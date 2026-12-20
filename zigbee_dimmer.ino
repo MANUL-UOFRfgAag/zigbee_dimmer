@@ -17,17 +17,16 @@
 
 #define ZIGBEE_DIMMER_ENDPOINT 1
 
-ZigbeeColorDimmableLight zbDimmer = ZigbeeColorDimmableLight(ZIGBEE_DIMMER_ENDPOINT);
+// Простой Zigbee 3.0 диммер (только On/Off + Level, без цветового кластера)
+ZigbeeDimmableLight zbDimmer = ZigbeeDimmableLight(ZIGBEE_DIMMER_ENDPOINT);
 
 // Текущее состояние диммера
 bool lightState = false;
-uint8_t lightLevel = 128;       // Яркость (0..255)
-uint16_t colorTempMireds = 320; // Цветовая температура в миредах (153 = 6500K холодный .. 500 = 2000K тёплый)
+uint8_t lightLevel = 128; // Яркость (1..255)
 
 // Переменные энкодера
 int lastClkState = HIGH;
 bool btnPressed = false;
-bool rotatedWhilePressed = false;
 unsigned long lastDebounceTime = 0;
 
 // Переменные кнопки BOOT
@@ -38,27 +37,14 @@ void updateStatusLed() {
   digitalWrite(STATUS_LED_PIN, lightState ? LOW : HIGH);
 }
 
-// Коллбэк при управлении яркостью / состоянием со стороны Tuya-хаба
-void onRgbChange(bool state, uint8_t red, uint8_t green, uint8_t blue, uint8_t level) {
+// Коллбэк при изменении состояния или яркости со стороны шлюза
+void onLightChange(bool state, uint8_t level) {
   lightState = state;
   if (level > 0) {
     lightLevel = level;
   }
   updateStatusLed();
-  Serial.printf("Tuya (Level): состояние=%s, яркость=%d\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel);
-}
-
-// Коллбэк при управлении цветовой температурой со стороны Tuya-хаба
-void onTempChange(bool state, uint8_t level, uint16_t mireds) {
-  lightState = state;
-  if (level > 0) {
-    lightLevel = level;
-  }
-  if (mireds >= 153 && mireds <= 500) {
-    colorTempMireds = mireds;
-  }
-  updateStatusLed();
-  Serial.printf("Tuya (Temp): состояние=%s, яркость=%d, температура=%d mireds\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel, colorTempMireds);
+  Serial.printf("Хаб: состояние=%s, яркость=%d\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel);
 }
 
 void onIdentify(uint16_t time) {
@@ -99,37 +85,32 @@ void setup() {
   // 3. Роль Zigbee Router
   Zigbee.role(ZIGBEE_ROUTER);
 
-  // 4. Идентификатор стандартного Tuya Zigbee 3.0 CCT-диммера (TS0502B)
-  // Tuya-шлюз распознаёт эту модель и добавляет в Smart Life как диммируемую лампу с температурой (CW/WW)
-  zbDimmer.setManufacturerAndModel("_TZ3210_9q49rwce", "TS0502B");
-  zbDimmer.setLightColorCapabilities(ZIGBEE_COLOR_CAPABILITY_COLOR_TEMP);
-  zbDimmer.setLightColorTemperatureRange(153, 500);
-  zbDimmer.onLightChangeRgb(onRgbChange);
-  zbDimmer.onLightChangeTemp(onTempChange);
+  // 4. Стандартный Tuya Zigbee 3.0 диммер без цвета (TS0501B)
+  zbDimmer.setManufacturerAndModel("_TZ3210_ngqk6jia", "TS0501B");
+  zbDimmer.onLightChange(onLightChange);
   zbDimmer.onIdentify(onIdentify);
 
   Zigbee.addEndpoint(&zbDimmer);
 
-  Serial.println("Запуск Zigbee (Router / Tuya TS0502B)...");
+  Serial.println("Запуск Zigbee (Router / Dimmable Light TS0501B)...");
   if (!Zigbee.begin()) {
     Serial.println("Ошибка запуска Zigbee! Перезагрузка...");
     delay(1000);
     ESP.restart();
   }
 
-  Serial.println("Zigbee успешно запущен! Ожидание подключения к хабу Tuya...");
+  Serial.println("Zigbee успешно запущен! Ожидание подключения к шлюзу...");
 
   while (!Zigbee.connected()) {
     digitalWrite(STATUS_LED_PIN, !digitalRead(STATUS_LED_PIN));
     delay(200);
   }
 
-  Serial.println("Устройство подключено к Zigbee-сети Tuya!");
+  Serial.println("Устройство подключено к Zigbee-сети!");
   updateStatusLed();
 
   zbDimmer.setLightState(lightState);
   zbDimmer.setLightLevel(lightLevel);
-  zbDimmer.setLightColorTemperature(colorTempMireds);
 }
 
 void loop() {
@@ -152,47 +133,35 @@ void loop() {
     bootHeld = false;
   }
 
-  // --- 2. Обработка кнопки энкодера (D2) ---
+  // --- 2. Обработка кнопки энкодера (D2) — Вкл / Выкл ---
   bool currentBtn = (digitalRead(ENCODER_SW_PIN) == LOW);
   if (currentBtn && !btnPressed && (millis() - lastDebounceTime > 50)) {
     btnPressed = true;
-    rotatedWhilePressed = false;
     lastDebounceTime = millis();
   } else if (!currentBtn && btnPressed && (millis() - lastDebounceTime > 50)) {
     btnPressed = false;
     lastDebounceTime = millis();
 
-    if (!rotatedWhilePressed) {
-      lightState = !lightState;
-      updateStatusLed();
-      zbDimmer.setLightState(lightState);
-      Serial.printf("Энкодер: свет %s\n", lightState ? "ВКЛЮЧЕН" : "ВЫКЛЮЧЕН");
-    }
+    lightState = !lightState;
+    updateStatusLed();
+    zbDimmer.setLightState(lightState);
+    Serial.printf("Энкодер: свет %s\n", lightState ? "ВКЛЮЧЕН" : "ВЫКЛЮЧЕН");
   }
 
-  // --- 3. Обработка вращения энкодера (D0 / D1) ---
+  // --- 3. Обработка вращения энкодера (D0 / D1) — Яркость ---
   int currentClkState = digitalRead(ENCODER_CLK_PIN);
   if (currentClkState != lastClkState && currentClkState == LOW) {
     int direction = (digitalRead(ENCODER_DT_PIN) != currentClkState) ? 1 : -1;
 
-    if (btnPressed) {
-      rotatedWhilePressed = true;
-      int newTemp = (int)colorTempMireds - (direction * 15);
-      colorTempMireds = constrain(newTemp, 153, 500);
-      zbDimmer.setLightColorTemperature(colorTempMireds);
-      Serial.printf("Энкодер (зажата кнопка): температура = %d mireds (~%d K)\n",
-                    colorTempMireds, 1000000 / colorTempMireds);
-    } else {
-      int newLevel = (int)lightLevel + (direction * 12);
-      lightLevel = constrain(newLevel, 1, 255);
-      if (!lightState) {
-        lightState = true;
-        updateStatusLed();
-        zbDimmer.setLightState(true);
-      }
-      zbDimmer.setLightLevel(lightLevel);
-      Serial.printf("Энкодер: яркость = %d / 255\n", lightLevel);
+    int newLevel = (int)lightLevel + (direction * 12);
+    lightLevel = constrain(newLevel, 1, 255);
+    if (!lightState) {
+      lightState = true;
+      updateStatusLed();
+      zbDimmer.setLightState(true);
     }
+    zbDimmer.setLightLevel(lightLevel);
+    Serial.printf("Энкодер: яркость = %d / 255\n", lightLevel);
   }
   lastClkState = currentClkState;
 
