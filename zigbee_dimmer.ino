@@ -38,25 +38,22 @@ void updateStatusLed() {
   digitalWrite(STATUS_LED_PIN, lightState ? LOW : HIGH);
 }
 
-// Подмена IEEE MAC-адреса (802.15.4) на префикс Tuya Smart (A4:C1:38)
+// Подмена базового MAC-адреса чипа на префикс Tuya Smart (A4:C1:38)
+// Zigbee-стек автоматически формирует 64-битный IEEE-адрес на основе base_mac
 void setTuyaSpoofedMac() {
   uint8_t base_mac[6];
   esp_read_mac(base_mac, ESP_MAC_EFUSE_FACTORY);
 
   // Префикс OUI Tuya Smart Inc.: A4:C1:38 + последние 3 байта от платы
-  uint8_t tuya_ieee_mac[8] = {
-    0xA4, 0xC1, 0x38,
-    0xFF, 0xFE,
-    base_mac[3], base_mac[4], base_mac[5]
-  };
-
   uint8_t custom_base[6] = {0xA4, 0xC1, 0x38, base_mac[3], base_mac[4], base_mac[5]};
   esp_base_mac_addr_set(custom_base);
-  esp_zb_set_long_address(tuya_ieee_mac);
 
-  Serial.printf("IEEE MAC подменён на Tuya OUI: %02X:%02X:%02X:%02X:%02X:%02X:%02X:%02X\n",
-                tuya_ieee_mac[0], tuya_ieee_mac[1], tuya_ieee_mac[2], tuya_ieee_mac[3],
-                tuya_ieee_mac[4], tuya_ieee_mac[5], tuya_ieee_mac[6], tuya_ieee_mac[7]);
+  uint8_t ieee_mac[8];
+  esp_read_mac(ieee_mac, ESP_MAC_IEEE802154);
+
+  Serial.printf("IEEE 802.15.4 MAC установлен (Tuya OUI): %02X:%02X:%02X:%02X:%02X:%02X:%02X:%02X\n",
+                ieee_mac[0], ieee_mac[1], ieee_mac[2], ieee_mac[3],
+                ieee_mac[4], ieee_mac[5], ieee_mac[6], ieee_mac[7]);
 }
 
 void onLightChange(bool state, uint8_t level) {
@@ -110,7 +107,7 @@ void setup() {
   // 4. Роль Zigbee Router
   Zigbee.role(ZIGBEE_ROUTER);
 
-  // 5. Идентификатор и питание от сети (Mains) через стандартный API Arduino ESP32 4.0
+  // 5. Идентификатор и питание от сети (Mains)
   zbDimmer.setManufacturerAndModel("_TZ3210_ngqk6jia", "TS0501B");
   zbDimmer.setPowerSource(ZB_POWER_SOURCE_MAINS);
   zbDimmer.onLightChange(onLightChange);
