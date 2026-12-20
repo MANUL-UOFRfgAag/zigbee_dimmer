@@ -38,17 +38,17 @@ void updateStatusLed() {
   digitalWrite(STATUS_LED_PIN, lightState ? LOW : HIGH);
 }
 
-// Коллбэк при управлении яркостью / состоянием со стороны Zigbee-хаба
+// Коллбэк при управлении яркостью / состоянием со стороны Tuya-хаба
 void onRgbChange(bool state, uint8_t red, uint8_t green, uint8_t blue, uint8_t level) {
   lightState = state;
   if (level > 0) {
     lightLevel = level;
   }
   updateStatusLed();
-  Serial.printf("Хаб (Level): состояние=%s, яркость=%d\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel);
+  Serial.printf("Tuya (Level): состояние=%s, яркость=%d\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel);
 }
 
-// Коллбэк при управлении цветовой температурой со стороны Zigbee-хаба
+// Коллбэк при управлении цветовой температурой со стороны Tuya-хаба
 void onTempChange(bool state, uint8_t level, uint16_t mireds) {
   lightState = state;
   if (level > 0) {
@@ -58,7 +58,7 @@ void onTempChange(bool state, uint8_t level, uint16_t mireds) {
     colorTempMireds = mireds;
   }
   updateStatusLed();
-  Serial.printf("Хаб (Temp): состояние=%s, яркость=%d, температура=%d mireds\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel, colorTempMireds);
+  Serial.printf("Tuya (Temp): состояние=%s, яркость=%d, температура=%d mireds\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel, colorTempMireds);
 }
 
 void onIdentify(uint16_t time) {
@@ -99,9 +99,9 @@ void setup() {
   // 3. Роль Zigbee Router
   Zigbee.role(ZIGBEE_ROUTER);
 
-  // 4. Идентификатор стандартного CCT-диммера (принимается SmartThings, Aqara, IKEA, ZHA, Z2M)
-  // Используем Endpoint 1 и профиль только с яркостью и цветовой температурой (без лишнего RGB)
-  zbDimmer.setManufacturerAndModel("IKEA of Sweden", "TRADFRI bulb E27 WS opal 980lm");
+  // 4. Идентификатор стандартного Tuya Zigbee 3.0 CCT-диммера (TS0502B)
+  // Tuya-шлюз распознаёт эту модель и добавляет в Smart Life как диммируемую лампу с температурой (CW/WW)
+  zbDimmer.setManufacturerAndModel("_TZ3210_9q49rwce", "TS0502B");
   zbDimmer.setLightColorCapabilities(ZIGBEE_COLOR_CAPABILITY_COLOR_TEMP);
   zbDimmer.setLightColorTemperatureRange(153, 500);
   zbDimmer.onLightChangeRgb(onRgbChange);
@@ -110,21 +110,21 @@ void setup() {
 
   Zigbee.addEndpoint(&zbDimmer);
 
-  Serial.println("Запуск Zigbee (Router)...");
+  Serial.println("Запуск Zigbee (Router / Tuya TS0502B)...");
   if (!Zigbee.begin()) {
     Serial.println("Ошибка запуска Zigbee! Перезагрузка...");
     delay(1000);
     ESP.restart();
   }
 
-  Serial.println("Zigbee успешно запущен! Ожидание подключения к хабу...");
+  Serial.println("Zigbee успешно запущен! Ожидание подключения к хабу Tuya...");
 
   while (!Zigbee.connected()) {
     digitalWrite(STATUS_LED_PIN, !digitalRead(STATUS_LED_PIN));
     delay(200);
   }
 
-  Serial.println("Устройство подключено к Zigbee-сети!");
+  Serial.println("Устройство подключено к Zigbee-сети Tuya!");
   updateStatusLed();
 
   zbDimmer.setLightState(lightState);
