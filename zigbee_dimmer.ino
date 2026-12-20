@@ -1,3 +1,4 @@
+cpp
 #ifndef ZIGBEE_MODE_ZCZR
 #error "Выберите в настройках платы: Zigbee Mode -> Zigbee ZCZR (coordinator/router)"
 #endif
@@ -15,14 +16,15 @@
 #define ENCODER_DT_PIN      D1  // Фаза B (DT / S2)
 #define ENCODER_SW_PIN      D2  // Кнопка энкодера (KEY / SW)
 
-#define ZIGBEE_DIMMER_ENDPOINT 10
+// Используем стандартный Endpoint 1 — многие хабы (Tuya, Яндекс, Aqara) опрашивают в первую очередь его
+#define ZIGBEE_DIMMER_ENDPOINT 1
 
 ZigbeeColorDimmableLight zbDimmer = ZigbeeColorDimmableLight(ZIGBEE_DIMMER_ENDPOINT);
 
 // Текущее состояние диммера
 bool lightState = false;
 uint8_t lightLevel = 128;       // Яркость (0..255)
-uint16_t colorTempMireds = 320; // Цветовая температура в миредах (153 = 6500K холодный .. 500 = 2000K тёплый)
+uint16_t colorTempMireds = 320; // Цветовая температура в миредах (153 = 6500K .. 500 = 2000K)
 
 // Переменные энкодера
 int lastClkState = HIGH;
@@ -35,7 +37,6 @@ unsigned long bootPressStart = 0;
 bool bootHeld = false;
 
 void updateStatusLed() {
-  // На XIAO ESP32-C6 встроенный светодиод включается уровнем LOW
   digitalWrite(STATUS_LED_PIN, lightState ? LOW : HIGH);
 }
 
@@ -83,14 +84,14 @@ void setup() {
 
   // 1. Обязательная активация встроенной керамической антенны на XIAO ESP32-C6
   pinMode(RF_SWITCH_POWER_PIN, OUTPUT);
-  digitalWrite(RF_SWITCH_POWER_PIN, LOW); // Включить питание RF-переключателя
-  delay(100);
+  digitalWrite(RF_SWITCH_POWER_PIN, LOW);
+  delay(50);
   pinMode(ANTENNA_SELECT_PIN, OUTPUT);
-  digitalWrite(ANTENNA_SELECT_PIN, LOW);  // Выбрать встроенную антенну
+  digitalWrite(ANTENNA_SELECT_PIN, LOW);
 
   // 2. Настройка светодиода и кнопок
   pinMode(STATUS_LED_PIN, OUTPUT);
-  digitalWrite(STATUS_LED_PIN, HIGH); // Выключен при старте
+  digitalWrite(STATUS_LED_PIN, HIGH);
 
   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   pinMode(ENCODER_CLK_PIN, INPUT_PULLUP);
@@ -98,14 +99,13 @@ void setup() {
   pinMode(ENCODER_SW_PIN, INPUT_PULLUP);
   lastClkState = digitalRead(ENCODER_CLK_PIN);
 
-  // 3. Обязательное указание роли ROUTER для ядра ESP32 4.0.0 ПЕРЕД добавлением эндпоинтов
-  Zigbee.role(ZIGBEE_ROUTER);
-
-  // 4. Настройка профиля диммера с поддержкой яркости и цветовой температуры
-  zbDimmer.setManufacturerAndModel("SeeedStudio", "XIAO-C6-Dimmer");
-  uint16_t capabilities = ZIGBEE_COLOR_CAPABILITY_X_Y | ZIGBEE_COLOR_CAPABILITY_COLOR_TEMP;
+  // 3. Полный набор возможностей цветной/CCT лампы для корректного прохождения интервью в любых хабах
+  zbDimmer.setManufacturerAndModel("Espressif", "ZBCD-Light");
+  uint16_t capabilities = ZIGBEE_COLOR_CAPABILITY_HUE_SATURATION |
+                          ZIGBEE_COLOR_CAPABILITY_X_Y |
+                          ZIGBEE_COLOR_CAPABILITY_COLOR_TEMP;
   zbDimmer.setLightColorCapabilities(capabilities);
-  zbDimmer.setLightColorTemperatureRange(153, 500); // 6500K .. 2000K
+  zbDimmer.setLightColorTemperatureRange(153, 500);
   zbDimmer.onLightChangeRgb(onRgbChange);
   zbDimmer.onLightChangeTemp(onTempChange);
   zbDimmer.onIdentify(onIdentify);
@@ -113,7 +113,7 @@ void setup() {
   Zigbee.addEndpoint(&zbDimmer);
 
   Serial.println("Запуск Zigbee (Router)...");
-  if (!Zigbee.begin()) {
+  if (!Zigbee.begin(ZIGBEE_ROUTER)) {
     Serial.println("Ошибка запуска Zigbee! Перезагрузка...");
     delay(1000);
     ESP.restart();
@@ -130,7 +130,8 @@ void setup() {
   Serial.println("Устройство подключено к Zigbee-сети!");
   updateStatusLed();
 
-  // Отправка начального состояния в хаб
+  // Небольшая пауза, чтобы хаб успел завершить интервью перед отправкой отчётов
+  delay(1500);
   zbDimmer.setLightState(lightState);
   zbDimmer.setLightLevel(lightLevel);
   zbDimmer.setLightColorTemperature(colorTempMireds);
@@ -183,7 +184,7 @@ void loop() {
     if (btnPressed) {
       // Поворот с зажатой кнопкой -> регулировка цветовой температуры
       rotatedWhilePressed = true;
-      int newTemp = (int)colorTempMireds - (direction * 15); // Вправо = холоднее (меньше mireds), влево = теплее
+      int newTemp = (int)colorTempMireds - (direction * 15);
       colorTempMireds = constrain(newTemp, 153, 500);
       zbDimmer.setLightColorTemperature(colorTempMireds);
       Serial.printf("Энкодер (зажата кнопка): температура = %d mireds (~%d K)\n",
