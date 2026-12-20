@@ -15,7 +15,6 @@
 #define ENCODER_DT_PIN      D1  // Фаза B (DT / S2)
 #define ENCODER_SW_PIN      D2  // Кнопка энкодера (KEY / SW)
 
-// Используем стандартный Endpoint 1 — многие хабы (Tuya, Яндекс, Aqara) опрашивают в первую очередь его
 #define ZIGBEE_DIMMER_ENDPOINT 1
 
 ZigbeeColorDimmableLight zbDimmer = ZigbeeColorDimmableLight(ZIGBEE_DIMMER_ENDPOINT);
@@ -23,7 +22,7 @@ ZigbeeColorDimmableLight zbDimmer = ZigbeeColorDimmableLight(ZIGBEE_DIMMER_ENDPO
 // Текущее состояние диммера
 bool lightState = false;
 uint8_t lightLevel = 128;       // Яркость (0..255)
-uint16_t colorTempMireds = 320; // Цветовая температура в миредах (153 = 6500K .. 500 = 2000K)
+uint16_t colorTempMireds = 320; // Цветовая температура в миредах (153 = 6500K холодный .. 500 = 2000K тёплый)
 
 // Переменные энкодера
 int lastClkState = HIGH;
@@ -39,14 +38,14 @@ void updateStatusLed() {
   digitalWrite(STATUS_LED_PIN, lightState ? LOW : HIGH);
 }
 
-// Коллбэк при управлении RGB / яркостью со стороны Zigbee-хаба
+// Коллбэк при управлении яркостью / состоянием со стороны Zigbee-хаба
 void onRgbChange(bool state, uint8_t red, uint8_t green, uint8_t blue, uint8_t level) {
   lightState = state;
   if (level > 0) {
     lightLevel = level;
   }
   updateStatusLed();
-  Serial.printf("Хаб (RGB/Level): состояние=%s, яркость=%d\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel);
+  Serial.printf("Хаб (Level): состояние=%s, яркость=%d\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel);
 }
 
 // Коллбэк при управлении цветовой температурой со стороны Zigbee-хаба
@@ -62,7 +61,6 @@ void onTempChange(bool state, uint8_t level, uint16_t mireds) {
   Serial.printf("Хаб (Temp): состояние=%s, яркость=%d, температура=%d mireds\n", state ? "ВКЛ" : "ВЫКЛ", lightLevel, colorTempMireds);
 }
 
-// Функция идентификации (мигание при поиске устройства из хаба)
 void onIdentify(uint16_t time) {
   if (time == 0) {
     updateStatusLed();
@@ -81,10 +79,10 @@ void setup() {
   Serial.begin(115200);
   delay(200);
 
-  // 1. Обязательная активация встроенной керамической антенны на XIAO ESP32-C6
+  // 1. Активация встроенной керамической антенны на XIAO ESP32-C6
   pinMode(RF_SWITCH_POWER_PIN, OUTPUT);
   digitalWrite(RF_SWITCH_POWER_PIN, LOW);
-  delay(50);
+  delay(100);
   pinMode(ANTENNA_SELECT_PIN, OUTPUT);
   digitalWrite(ANTENNA_SELECT_PIN, LOW);
 
@@ -98,12 +96,13 @@ void setup() {
   pinMode(ENCODER_SW_PIN, INPUT_PULLUP);
   lastClkState = digitalRead(ENCODER_CLK_PIN);
 
-  // 3. Полный набор возможностей цветной/CCT лампы для корректного прохождения интервью в любых хабах
-  zbDimmer.setManufacturerAndModel("Espressif", "ZBCD-Light");
-  uint16_t capabilities = ZIGBEE_COLOR_CAPABILITY_HUE_SATURATION |
-                          ZIGBEE_COLOR_CAPABILITY_X_Y |
-                          ZIGBEE_COLOR_CAPABILITY_COLOR_TEMP;
-  zbDimmer.setLightColorCapabilities(capabilities);
+  // 3. Роль Zigbee Router
+  Zigbee.role(ZIGBEE_ROUTER);
+
+  // 4. Идентификатор стандартного CCT-диммера (принимается SmartThings, Aqara, IKEA, ZHA, Z2M)
+  // Используем Endpoint 1 и профиль только с яркостью и цветовой температурой (без лишнего RGB)
+  zbDimmer.setManufacturerAndModel("IKEA of Sweden", "TRADFRI bulb E27 WS opal 980lm");
+  zbDimmer.setLightColorCapabilities(ZIGBEE_COLOR_CAPABILITY_COLOR_TEMP);
   zbDimmer.setLightColorTemperatureRange(153, 500);
   zbDimmer.onLightChangeRgb(onRgbChange);
   zbDimmer.onLightChangeTemp(onTempChange);
@@ -112,7 +111,7 @@ void setup() {
   Zigbee.addEndpoint(&zbDimmer);
 
   Serial.println("Запуск Zigbee (Router)...");
-  if (!Zigbee.begin(ZIGBEE_ROUTER)) {
+  if (!Zigbee.begin()) {
     Serial.println("Ошибка запуска Zigbee! Перезагрузка...");
     delay(1000);
     ESP.restart();
@@ -120,7 +119,6 @@ void setup() {
 
   Serial.println("Zigbee успешно запущен! Ожидание подключения к хабу...");
 
-  // Быстрое мигание светодиода во время поиска сети Zigbee
   while (!Zigbee.connected()) {
     digitalWrite(STATUS_LED_PIN, !digitalRead(STATUS_LED_PIN));
     delay(200);
@@ -129,15 +127,13 @@ void setup() {
   Serial.println("Устройство подключено к Zigbee-сети!");
   updateStatusLed();
 
-  // Небольшая пауза, чтобы хаб успел завершить интервью перед отправкой отчётов
-  delay(1500);
   zbDimmer.setLightState(lightState);
   zbDimmer.setLightLevel(lightLevel);
   zbDimmer.setLightColorTemperature(colorTempMireds);
 }
 
 void loop() {
-  // --- 1. Проверка удержания кнопки BOOT (GPIO 9) на 5 секунд для сброса Zigbee ---
+  // --- 1. Сброс Zigbee по удержанию кнопки BOOT (GPIO 9) > 5 секунд ---
   if (digitalRead(BOOT_BUTTON_PIN) == LOW) {
     if (!bootHeld) {
       bootHeld = true;
@@ -166,7 +162,6 @@ void loop() {
     btnPressed = false;
     lastDebounceTime = millis();
 
-    // Короткое нажатие без поворота -> Вкл / Выкл
     if (!rotatedWhilePressed) {
       lightState = !lightState;
       updateStatusLed();
@@ -181,7 +176,6 @@ void loop() {
     int direction = (digitalRead(ENCODER_DT_PIN) != currentClkState) ? 1 : -1;
 
     if (btnPressed) {
-      // Поворот с зажатой кнопкой -> регулировка цветовой температуры
       rotatedWhilePressed = true;
       int newTemp = (int)colorTempMireds - (direction * 15);
       colorTempMireds = constrain(newTemp, 153, 500);
@@ -189,7 +183,6 @@ void loop() {
       Serial.printf("Энкодер (зажата кнопка): температура = %d mireds (~%d K)\n",
                     colorTempMireds, 1000000 / colorTempMireds);
     } else {
-      // Обычный поворот -> регулировка яркости
       int newLevel = (int)lightLevel + (direction * 12);
       lightLevel = constrain(newLevel, 1, 255);
       if (!lightState) {
