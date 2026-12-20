@@ -59,44 +59,6 @@ void setTuyaSpoofedMac() {
                 tuya_ieee_mac[4], tuya_ieee_mac[5], tuya_ieee_mac[6], tuya_ieee_mac[7]);
 }
 
-// Добавление служебных атрибутов Tuya в кластер Basic (0x0000) (совместимо с ESP32 Core 4.0 / ESP-Zigbee SDK v2)
-void addTuyaBasicAttributes() {
-  esp_zb_ep_list_t *ep_list = Zigbee.getEpList();
-  if (ep_list == nullptr) return;
-
-  esp_zb_cluster_list_t *cluster_list = esp_zb_ep_list_get_ep(ep_list, ZIGBEE_DIMMER_ENDPOINT);
-  if (cluster_list == nullptr) return;
-
-  esp_zb_attribute_list_t *basic_cluster = esp_zb_cluster_list_get_cluster(
-      cluster_list,
-      EZB_ZCL_CLUSTER_ID_BASIC,
-      EZB_ZCL_CLUSTER_SERVER_ROLE);
-
-  if (basic_cluster != nullptr) {
-    // Обновление стандартных атрибутов Basic (ApplicationVersion, StackVersion, HWVersion, PowerSource)
-    uint8_t app_version = 0x44;
-    uint8_t stack_version = 0x02;
-    uint8_t hw_version = 0x01;
-    uint8_t power_source = 0x01; // Mains (single phase)
-
-    esp_zb_attribute_list_update_attr(basic_cluster, EZB_ZCL_ATTR_BASIC_APPLICATION_VERSION_ID, &app_version);
-    esp_zb_attribute_list_update_attr(basic_cluster, EZB_ZCL_ATTR_BASIC_STACK_VERSION_ID, &stack_version);
-    esp_zb_attribute_list_update_attr(basic_cluster, EZB_ZCL_ATTR_BASIC_HW_VERSION_ID, &hw_version);
-    esp_zb_attribute_list_update_attr(basic_cluster, EZB_ZCL_ATTR_BASIC_POWER_SOURCE_ID, &power_source);
-
-    // Добавление служебных атрибутов Tuya (0xFFE2, 0xFFE4, 0xFFFE)
-    uint8_t tuya_attr_ffe2 = 0x38;
-    uint8_t tuya_attr_ffe4 = 0x01;
-    uint8_t tuya_attr_fffe = 0x00;
-
-    esp_zb_attribute_list_add_attr(basic_cluster, 0xFFE2, EZB_ZCL_ATTR_TYPE_U8, EZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_ffe2);
-    esp_zb_attribute_list_add_attr(basic_cluster, 0xFFE4, EZB_ZCL_ATTR_TYPE_U8, EZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_ffe4);
-    esp_zb_attribute_list_add_attr(basic_cluster, 0xFFFE, EZB_ZCL_ATTR_TYPE_ENUM8, EZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_fffe);
-
-    Serial.println("Служебные атрибуты Tuya (Basic 0xFFE2/0xFFE4/0xFFFE) добавлены.");
-  }
-}
-
 void onLightChange(bool state, uint8_t level) {
   lightState = state;
   if (level > 0) {
@@ -142,14 +104,15 @@ void setup() {
   pinMode(ENCODER_SW_PIN, INPUT_PULLUP);
   lastClkState = digitalRead(ENCODER_CLK_PIN);
 
-  // 3. Подмена MAC-адреса на Tuya OUI (A4:C1:38)
+  // 3. Подмена MAC-адреса на Tuya OUI (A4:C1:38) ДО запуска стека Zigbee
   setTuyaSpoofedMac();
 
   // 4. Роль Zigbee Router
   Zigbee.role(ZIGBEE_ROUTER);
 
-  // 5. Идентификатор стандартного Tuya Zigbee 3.0 диммера (TS0501B)
+  // 5. Идентификатор и питание от сети (Mains) через стандартный API Arduino ESP32 4.0
   zbDimmer.setManufacturerAndModel("_TZ3210_ngqk6jia", "TS0501B");
+  zbDimmer.setPowerSource(ZB_POWER_SOURCE_MAINS);
   zbDimmer.onLightChange(onLightChange);
   zbDimmer.onIdentify(onIdentify);
 
@@ -157,9 +120,8 @@ void setup() {
   zbDimmer.setLightLevel(lightLevel);
 
   Zigbee.addEndpoint(&zbDimmer);
-  addTuyaBasicAttributes();
 
-  Serial.println("Запуск Zigbee (Router / Tuya Spoofed TS0501B)...");
+  Serial.println("Запуск Zigbee (Router / Tuya Spoofed MAC TS0501B)...");
   if (!Zigbee.begin()) {
     Serial.println("Ошибка запуска Zigbee! Перезагрузка...");
     delay(1000);
