@@ -1,4 +1,3 @@
-cpp
 #ifndef ZIGBEE_MODE_ZCZR
 #error "Выберите в настройках платы: Zigbee Mode -> Zigbee ZCZR (coordinator/router)"
 #endif
