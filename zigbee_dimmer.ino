@@ -4,8 +4,6 @@
 
 #include "Zigbee.h"
 #include "esp_mac.h"
-#include "esp_zb_zcl_basic.h"
-#include "esp_zigbee_core.h"
 
 // --- Пины для Seeed Studio XIAO ESP32-C6 ---
 #define RF_SWITCH_POWER_PIN 3   // Питание антенного переключателя (LOW = вкл)
@@ -45,14 +43,13 @@ void setTuyaSpoofedMac() {
   uint8_t base_mac[6];
   esp_read_mac(base_mac, ESP_MAC_EFUSE_FACTORY);
 
-  // Префикс OUI Tuya Smart Inc.: A4:C1:38 + последние 3 байта от платы (уникальный хвост)
+  // Префикс OUI Tuya Smart Inc.: A4:C1:38 + последние 3 байта от платы
   uint8_t tuya_ieee_mac[8] = {
     0xA4, 0xC1, 0x38,
     0xFF, 0xFE,
     base_mac[3], base_mac[4], base_mac[5]
   };
 
-  // Задаём базовый MAC для чипа и IEEE802154
   uint8_t custom_base[6] = {0xA4, 0xC1, 0x38, base_mac[3], base_mac[4], base_mac[5]};
   esp_base_mac_addr_set(custom_base);
   esp_zb_set_long_address(tuya_ieee_mac);
@@ -62,34 +59,33 @@ void setTuyaSpoofedMac() {
                 tuya_ieee_mac[4], tuya_ieee_mac[5], tuya_ieee_mac[6], tuya_ieee_mac[7]);
 }
 
-// Добавление служебных атрибутов Tuya в кластер Basic (0x0000) для прохождения проверки шлюза
+// Добавление служебных атрибутов Tuya в кластер Basic (0x0000)
 void addTuyaBasicAttributes() {
-  esp_zb_attribute_list_t *basic_cluster = esp_zb_ep_list_get_ep(
-      Zigbee.getEpList(), ZIGBEE_DIMMER_ENDPOINT)
-      ? esp_zb_cluster_list_get_cluster(
-            esp_zb_ep_list_get_ep(Zigbee.getEpList(), ZIGBEE_DIMMER_ENDPOINT),
-            ESP_ZB_ZCL_CLUSTER_ID_BASIC,
-            ESP_ZB_ZCL_CLUSTER_SERVER_ROLE)
-      : nullptr;
+  esp_zb_ep_list_t *ep_list = Zigbee.getEpList();
+  if (ep_list == nullptr) return;
+
+  esp_zb_cluster_list_t *cluster_list = esp_zb_ep_list_get_ep(ep_list, ZIGBEE_DIMMER_ENDPOINT);
+  if (cluster_list == nullptr) return;
+
+  esp_zb_attribute_list_t *basic_cluster = esp_zb_cluster_list_get_cluster(
+      cluster_list,
+      ESP_ZB_ZCL_CLUSTER_ID_BASIC,
+      ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
 
   if (basic_cluster != nullptr) {
-    // 1. Версия приложения (ApplicationVersion = 0x44, типично для диммеров Tuya)
     uint8_t app_version = 0x44;
     esp_zb_cluster_update_attr(basic_cluster, ESP_ZB_ZCL_ATTR_BASIC_APPLICATION_VERSION_ID, &app_version);
 
-    // 2. Версия стека (StackVersion = 0x02)
     uint8_t stack_version = 0x02;
     esp_zb_cluster_update_attr(basic_cluster, ESP_ZB_ZCL_ATTR_BASIC_STACK_VERSION_ID, &stack_version);
 
-    // 3. Версия железа (HWVersion = 0x01)
     uint8_t hw_version = 0x01;
     esp_zb_cluster_update_attr(basic_cluster, ESP_ZB_ZCL_ATTR_BASIC_HW_VERSION_ID, &hw_version);
 
-    // 4. Источник питания: сеть 220В (0x01 = Mains single phase), чтобы хаб не ждал батарейку
-    uint8_t power_source = ESP_ZB_ZCL_BASIC_POWER_SOURCE_MAINS_SINGLE_PHASE;
+    uint8_t power_source = 0x01; // Mains (single phase)
     esp_zb_cluster_update_attr(basic_cluster, ESP_ZB_ZCL_ATTR_BASIC_POWER_SOURCE_ID, &power_source);
 
-    // 5. Служебные атрибуты Tuya (0xFFE2, 0xFFE4, 0xFFFE), которые шлюз Tuya читает при сопряжении
+    // Служебные атрибуты Tuya (0xFFE2, 0xFFE4, 0xFFFE)
     uint8_t tuya_attr_ffe2 = 0x38;
     uint8_t tuya_attr_ffe4 = 0x01;
     uint8_t tuya_attr_fffe = 0x00;
@@ -102,7 +98,6 @@ void addTuyaBasicAttributes() {
   }
 }
 
-// Коллбэк при изменении состояния или яркости со стороны шлюза
 void onLightChange(bool state, uint8_t level) {
   lightState = state;
   if (level > 0) {
@@ -128,7 +123,7 @@ void onIdentify(uint16_t time) {
 
 void setup() {
   Serial.begin(115200);
-  delay(500); // Пауза стабилизации питания и USB перед стартом радиомодуля
+  delay(500);
 
   // 1. Активация встроенной керамической антенны на XIAO ESP32-C6
   pinMode(RF_SWITCH_POWER_PIN, OUTPUT);
@@ -148,7 +143,7 @@ void setup() {
   pinMode(ENCODER_SW_PIN, INPUT_PULLUP);
   lastClkState = digitalRead(ENCODER_CLK_PIN);
 
-  // 3. Подмена MAC-адреса на Tuya OUI (A4:C1:38) ДО запуска стека Zigbee
+  // 3. Подмена MAC-адреса на Tuya OUI (A4:C1:38)
   setTuyaSpoofedMac();
 
   // 4. Роль Zigbee Router
@@ -159,7 +154,6 @@ void setup() {
   zbDimmer.onLightChange(onLightChange);
   zbDimmer.onIdentify(onIdentify);
 
-  // Задаём начальные значения ДО запуска Zigbee, чтобы шлюз сразу получил их при первом опросе
   zbDimmer.setLightState(lightState);
   zbDimmer.setLightLevel(lightLevel);
 
@@ -173,7 +167,7 @@ void setup() {
     ESP.restart();
   }
 
-  Serial.println("Zigbee запущен! Ожидание подключения к шлюзу...");
+  Serial.println("Zigbee успешно запущен! Ожидание подключения к шлюзу...");
 
   while (!Zigbee.connected()) {
     digitalWrite(STATUS_LED_PIN, !digitalRead(STATUS_LED_PIN));
