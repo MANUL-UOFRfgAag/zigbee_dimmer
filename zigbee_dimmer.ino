@@ -59,7 +59,7 @@ void setTuyaSpoofedMac() {
                 tuya_ieee_mac[4], tuya_ieee_mac[5], tuya_ieee_mac[6], tuya_ieee_mac[7]);
 }
 
-// Добавление служебных атрибутов Tuya в кластер Basic (0x0000)
+// Добавление служебных атрибутов Tuya в кластер Basic (0x0000) (совместимо с ESP32 Core 4.0 / ESP-Zigbee SDK v2)
 void addTuyaBasicAttributes() {
   esp_zb_ep_list_t *ep_list = Zigbee.getEpList();
   if (ep_list == nullptr) return;
@@ -69,30 +69,29 @@ void addTuyaBasicAttributes() {
 
   esp_zb_attribute_list_t *basic_cluster = esp_zb_cluster_list_get_cluster(
       cluster_list,
-      ESP_ZB_ZCL_CLUSTER_ID_BASIC,
-      ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
+      EZB_ZCL_CLUSTER_ID_BASIC,
+      EZB_ZCL_CLUSTER_SERVER_ROLE);
 
   if (basic_cluster != nullptr) {
+    // Обновление стандартных атрибутов Basic (ApplicationVersion, StackVersion, HWVersion, PowerSource)
     uint8_t app_version = 0x44;
-    esp_zb_cluster_update_attr(basic_cluster, ESP_ZB_ZCL_ATTR_BASIC_APPLICATION_VERSION_ID, &app_version);
-
     uint8_t stack_version = 0x02;
-    esp_zb_cluster_update_attr(basic_cluster, ESP_ZB_ZCL_ATTR_BASIC_STACK_VERSION_ID, &stack_version);
-
     uint8_t hw_version = 0x01;
-    esp_zb_cluster_update_attr(basic_cluster, ESP_ZB_ZCL_ATTR_BASIC_HW_VERSION_ID, &hw_version);
-
     uint8_t power_source = 0x01; // Mains (single phase)
-    esp_zb_cluster_update_attr(basic_cluster, ESP_ZB_ZCL_ATTR_BASIC_POWER_SOURCE_ID, &power_source);
 
-    // Служебные атрибуты Tuya (0xFFE2, 0xFFE4, 0xFFFE)
+    esp_zb_attribute_list_update_attr(basic_cluster, EZB_ZCL_ATTR_BASIC_APPLICATION_VERSION_ID, &app_version);
+    esp_zb_attribute_list_update_attr(basic_cluster, EZB_ZCL_ATTR_BASIC_STACK_VERSION_ID, &stack_version);
+    esp_zb_attribute_list_update_attr(basic_cluster, EZB_ZCL_ATTR_BASIC_HW_VERSION_ID, &hw_version);
+    esp_zb_attribute_list_update_attr(basic_cluster, EZB_ZCL_ATTR_BASIC_POWER_SOURCE_ID, &power_source);
+
+    // Добавление служебных атрибутов Tuya (0xFFE2, 0xFFE4, 0xFFFE)
     uint8_t tuya_attr_ffe2 = 0x38;
     uint8_t tuya_attr_ffe4 = 0x01;
     uint8_t tuya_attr_fffe = 0x00;
 
-    esp_zb_custom_cluster_add_custom_attr(basic_cluster, 0xFFE2, ESP_ZB_ZCL_ATTR_TYPE_U8, ESP_ZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_ffe2);
-    esp_zb_custom_cluster_add_custom_attr(basic_cluster, 0xFFE4, ESP_ZB_ZCL_ATTR_TYPE_U8, ESP_ZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_ffe4);
-    esp_zb_custom_cluster_add_custom_attr(basic_cluster, 0xFFFE, ESP_ZB_ZCL_ATTR_TYPE_8BIT_ENUM, ESP_ZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_fffe);
+    esp_zb_attribute_list_add_attr(basic_cluster, 0xFFE2, EZB_ZCL_ATTR_TYPE_U8, EZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_ffe2);
+    esp_zb_attribute_list_add_attr(basic_cluster, 0xFFE4, EZB_ZCL_ATTR_TYPE_U8, EZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_ffe4);
+    esp_zb_attribute_list_add_attr(basic_cluster, 0xFFFE, EZB_ZCL_ATTR_TYPE_ENUM8, EZB_ZCL_ATTR_ACCESS_READ_WRITE, &tuya_attr_fffe);
 
     Serial.println("Служебные атрибуты Tuya (Basic 0xFFE2/0xFFE4/0xFFFE) добавлены.");
   }
