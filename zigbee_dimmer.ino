@@ -3,7 +3,6 @@
 #endif
 
 #include "Zigbee.h"
-#include "esp_mac.h"
 
 // --- Пины для Seeed Studio XIAO ESP32-C6 ---
 #define RF_SWITCH_POWER_PIN 3   // Питание антенного переключателя (LOW = вкл)
@@ -36,24 +35,6 @@ bool bootHeld = false;
 
 void updateStatusLed() {
   digitalWrite(STATUS_LED_PIN, lightState ? LOW : HIGH);
-}
-
-// Подмена базового MAC-адреса чипа на префикс Tuya Smart (A4:C1:38)
-// Zigbee-стек автоматически формирует 64-битный IEEE-адрес на основе base_mac
-void setTuyaSpoofedMac() {
-  uint8_t base_mac[6];
-  esp_read_mac(base_mac, ESP_MAC_EFUSE_FACTORY);
-
-  // Префикс OUI Tuya Smart Inc.: A4:C1:38 + последние 3 байта от платы
-  uint8_t custom_base[6] = {0xA4, 0xC1, 0x38, base_mac[3], base_mac[4], base_mac[5]};
-  esp_base_mac_addr_set(custom_base);
-
-  uint8_t ieee_mac[8];
-  esp_read_mac(ieee_mac, ESP_MAC_IEEE802154);
-
-  Serial.printf("IEEE 802.15.4 MAC установлен (Tuya OUI): %02X:%02X:%02X:%02X:%02X:%02X:%02X:%02X\n",
-                ieee_mac[0], ieee_mac[1], ieee_mac[2], ieee_mac[3],
-                ieee_mac[4], ieee_mac[5], ieee_mac[6], ieee_mac[7]);
 }
 
 void onLightChange(bool state, uint8_t level) {
@@ -101,13 +82,10 @@ void setup() {
   pinMode(ENCODER_SW_PIN, INPUT_PULLUP);
   lastClkState = digitalRead(ENCODER_CLK_PIN);
 
-  // 3. Подмена MAC-адреса на Tuya OUI (A4:C1:38) ДО запуска стека Zigbee
-  setTuyaSpoofedMac();
-
-  // 4. Роль Zigbee Router
+  // 3. Роль Zigbee Router (родной заводской MAC eFuse без подмены)
   Zigbee.role(ZIGBEE_ROUTER);
 
-  // 5. Идентификатор и питание от сети (Mains)
+  // 4. Идентификатор стандартного Tuya Zigbee 3.0 диммера и питание от сети
   zbDimmer.setManufacturerAndModel("_TZ3210_ngqk6jia", "TS0501B");
   zbDimmer.setPowerSource(ZB_POWER_SOURCE_MAINS);
   zbDimmer.onLightChange(onLightChange);
@@ -118,7 +96,7 @@ void setup() {
 
   Zigbee.addEndpoint(&zbDimmer);
 
-  Serial.println("Запуск Zigbee (Router / Tuya Spoofed MAC TS0501B)...");
+  Serial.println("Запуск Zigbee (Router / TS0501B)...");
   if (!Zigbee.begin()) {
     Serial.println("Ошибка запуска Zigbee! Перезагрузка...");
     delay(1000);
